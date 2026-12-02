@@ -384,15 +384,19 @@ export const EmployeeDashboard: React.FC = () => {
                           </div>
                         </div>
 
-                        <a
-                          href={`https://wa.me/55${col.phone.replace(/\D/g, '')}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-gold-500 hover:text-gold-400 flex items-center gap-1 font-mono text-[11px]"
-                        >
-                          <Phone className="w-3 h-3" />
-                          <span>{col.phone}</span>
-                        </a>
+                        {col.phone ? (
+                          <a
+                            href={`https://wa.me/55${col.phone.replace(/\D/g, '')}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-gold-500 hover:text-gold-400 flex items-center gap-1 font-mono text-[11px]"
+                          >
+                            <Phone className="w-3 h-3" />
+                            <span>{col.phone}</span>
+                          </a>
+                        ) : (
+                          <span className="text-gray-500 text-[11px]">—</span>
+                        )}
                       </div>
                     ))}
                   </div>

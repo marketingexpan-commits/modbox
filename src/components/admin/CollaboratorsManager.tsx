@@ -129,11 +129,11 @@ export const CollaboratorsManager: React.FC = () => {
     setCpf('');
     setPinInput('');
     setRg('');
-    setBirthDate('1992-05-10');
+    setBirthDate('');
     setPhone('');
     setEmail('');
-    setRole('Montador Especialista de Estruturas');
-    setSkillsStr('Solda, Içamento Munck, Nivelamento');
+    setRole('');
+    setSkillsStr('');
     setAdmissionDate(new Date().toISOString().split('T')[0]);
     setStatus('disponivel');
     setPaymentModel('diaria');
@@ -144,8 +144,8 @@ export const CollaboratorsManager: React.FC = () => {
     setNumber('');
     setComplement('');
     setNeighborhood('');
-    setCity('São Paulo');
-    setState('SP');
+    setCity('');
+    setState('');
     setZipCode('');
     setLandmark('');
     setIsModalOpen(true);
@@ -343,31 +343,31 @@ export const CollaboratorsManager: React.FC = () => {
     const skills = skillsStr.split(',').map(s => s.trim()).filter(Boolean);
 
     const collabData: Omit<Collaborator, 'id'> = {
-      name,
+      name: name.trim(),
       cpf,
-      rg,
+      rg: rg.trim(),
       birthDate,
-      phone,
-      email,
-      role,
+      phone: phone.trim(),
+      email: email.trim(),
+      role: role.trim() || 'Colaborador',
       skills,
       admissionDate,
       status,
       paymentModel,
-      dailyRate: paymentModel === 'diaria' ? Number(dailyRate) : Number(extraRate || dailyRate || 0),
-      monthlySalary: paymentModel === 'mensal' ? Number(monthlySalary) : undefined,
-      extraRate: paymentModel === 'mensal' ? Number(extraRate) : undefined,
+      dailyRate: paymentModel === 'diaria' ? Number(dailyRate || 0) : Number(extraRate || dailyRate || 0),
+      monthlySalary: paymentModel === 'mensal' ? Number(monthlySalary || 0) : undefined,
+      extraRate: paymentModel === 'mensal' ? Number(extraRate || 0) : undefined,
       completedInstallations: editingCollab ? editingCollab.completedInstallations : 0,
       photoUrl,
       address: {
-        street,
-        number,
-        complement,
-        neighborhood,
-        city,
-        state,
-        zipCode,
-        landmark
+        street: street.trim(),
+        number: number.trim(),
+        complement: complement.trim(),
+        neighborhood: neighborhood.trim(),
+        city: city.trim(),
+        state: state.trim(),
+        zipCode: zipCode.trim(),
+        landmark: landmark.trim()
       },
       ...(pinInput ? { pin: pinInput, mustChangePin: true } : {})
     };
@@ -383,8 +383,8 @@ export const CollaboratorsManager: React.FC = () => {
   const filteredCollaborators = collaborators.filter(col => {
     const matchesSearch = col.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                           col.cpf.includes(searchTerm) ||
-                          col.role.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          col.address.city.toLowerCase().includes(searchTerm.toLowerCase());
+                          (col.role || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          (col.address?.city || '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === 'todos' || col.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -524,15 +524,22 @@ export const CollaboratorsManager: React.FC = () => {
 
               {/* Contato e ações rápidas */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/5">
-                <a
-                  href={`https://wa.me/55${collab.phone.replace(/\D/g, '')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-gold-400 hover:underline flex items-center gap-1.5 text-xs font-medium"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>{collab.phone}</span>
-                </a>
+                {collab.phone ? (
+                  <a
+                    href={`https://wa.me/55${collab.phone.replace(/\D/g, '')}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-gold-400 hover:underline flex items-center gap-1.5 text-xs font-medium"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>{collab.phone}</span>
+                  </a>
+                ) : (
+                  <span className="text-gray-500 flex items-center gap-1.5 text-xs">
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Sem telefone</span>
+                  </span>
+                )}
 
                 <div className="flex items-center gap-1.5">
                   <button
@@ -652,7 +659,7 @@ export const CollaboratorsManager: React.FC = () => {
 
                   <div className="text-gray-400 flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5 text-gray-500" />
-                    <span>Admissão: {formatAdmissionDate(viewing.admissionDate)}</span>
+                    <span>Admissão: {viewing.admissionDate ? formatAdmissionDate(viewing.admissionDate) : '—'}</span>
                   </div>
 
                   <div className="text-[11px]">
@@ -675,19 +682,23 @@ export const CollaboratorsManager: React.FC = () => {
                 </div>
                 <div className="bg-dark-900 p-2.5 rounded-xl border border-white/5">
                   <span className="text-[10px] uppercase font-bold text-gray-400 block">RG</span>
-                  <span className="font-mono text-white mt-0.5 block">{viewing.rg}</span>
+                  <span className="font-mono text-white mt-0.5 block">{viewing.rg || '—'}</span>
                 </div>
                 <div className="bg-dark-900 p-2.5 rounded-xl border border-white/5">
                   <span className="text-[10px] uppercase font-bold text-gray-400 block">Telefone / WhatsApp</span>
-                  <a
-                    href={`https://wa.me/55${viewing.phone.replace(/\D/g, '')}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-gold-400 hover:underline flex items-center gap-1 mt-0.5 font-medium"
-                  >
-                    <Phone className="w-3 h-3" />
-                    <span>{viewing.phone}</span>
-                  </a>
+                  {viewing.phone ? (
+                    <a
+                      href={`https://wa.me/55${viewing.phone.replace(/\D/g, '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-gold-400 hover:underline flex items-center gap-1 mt-0.5 font-medium"
+                    >
+                      <Phone className="w-3 h-3" />
+                      <span>{viewing.phone}</span>
+                    </a>
+                  ) : (
+                    <span className="text-gray-500 mt-0.5 block">—</span>
+                  )}
                 </div>
                 <div className="bg-dark-900 p-2.5 rounded-xl border border-white/5">
                   <span className="text-[10px] uppercase font-bold text-gray-400 block">E-mail</span>
@@ -698,16 +709,27 @@ export const CollaboratorsManager: React.FC = () => {
               {/* Endereço */}
               <div className="bg-dark-900 p-3 rounded-xl border border-white/5">
                 <span className="text-[10px] uppercase font-bold text-gold-400/80 block mb-1">Endereço Residencial</span>
-                <div className="text-gray-200 flex items-start gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-gold-500 shrink-0 mt-0.5" />
-                  <span>
-                    {viewing.address.street}, {viewing.address.number}
-                    {viewing.address.complement && ` (${viewing.address.complement})`}<br />
-                    {viewing.address.neighborhood} - {viewing.address.city}/{viewing.address.state} • CEP {viewing.address.zipCode}
-                  </span>
-                </div>
-                {viewing.address.landmark && (
-                  <div className="text-[11px] text-gray-400 mt-1 pl-5">Ref: {viewing.address.landmark}</div>
+                {viewing.address?.street || viewing.address?.neighborhood || viewing.address?.city || viewing.address?.zipCode ? (
+                  <>
+                    <div className="text-gray-200 flex items-start gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-gold-500 shrink-0 mt-0.5" />
+                      <span>
+                        {[viewing.address.street, viewing.address.number].filter(Boolean).join(', ')}
+                        {viewing.address.complement && ` (${viewing.address.complement})`}
+                        {(viewing.address.street || viewing.address.number) && <br />}
+                        {[
+                          viewing.address.neighborhood,
+                          [viewing.address.city, viewing.address.state].filter(Boolean).join('/')
+                        ].filter(Boolean).join(' - ')}
+                        {viewing.address.zipCode && ` • CEP ${viewing.address.zipCode}`}
+                      </span>
+                    </div>
+                    {viewing.address.landmark && (
+                      <div className="text-[11px] text-gray-400 mt-1 pl-5">Ref: {viewing.address.landmark}</div>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-gray-500">Não informado</span>
                 )}
               </div>
 
@@ -933,10 +955,9 @@ export const CollaboratorsManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-gray-300 block mb-1">RG *</label>
+                <label className="text-gray-300 block mb-1">RG</label>
                 <input
                   type="text"
-                  required
                   placeholder="00.000.000-0 SSP/SP"
                   value={rg}
                   onChange={e => setRg(e.target.value)}
@@ -945,10 +966,9 @@ export const CollaboratorsManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-gray-300 block mb-1">Telefone / WhatsApp *</label>
+                <label className="text-gray-300 block mb-1">Telefone / WhatsApp</label>
                 <input
                   type="text"
-                  required
                   placeholder="(11) 98888-7777"
                   value={phone}
                   onChange={e => setPhone(e.target.value)}
@@ -957,10 +977,9 @@ export const CollaboratorsManager: React.FC = () => {
               </div>
 
               <div className="sm:col-span-3">
-                <label className="text-gray-300 block mb-1">E-mail Corporativo ou Pessoal *</label>
+                <label className="text-gray-300 block mb-1">E-mail Corporativo ou Pessoal (opcional)</label>
                 <input
                   type="email"
-                  required
                   placeholder="colaborador@modbox.com.br"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
@@ -973,14 +992,13 @@ export const CollaboratorsManager: React.FC = () => {
           {/* Endereço Residencial */}
           <div className="pt-3 border-t border-white/5">
             <h4 className="font-bold text-gold-400 uppercase tracking-wider mb-2">
-              2. Endereço Residencial
+              2. Endereço Residencial (opcional)
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2">
-                <label className="text-gray-300 block mb-1">Rua / Avenida *</label>
+                <label className="text-gray-300 block mb-1">Rua / Avenida</label>
                 <input
                   type="text"
-                  required
                   placeholder="Rua das Indústrias"
                   value={street}
                   onChange={e => setStreet(e.target.value)}
@@ -989,10 +1007,9 @@ export const CollaboratorsManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-gray-300 block mb-1">Número *</label>
+                <label className="text-gray-300 block mb-1">Número</label>
                 <input
                   type="text"
-                  required
                   placeholder="123"
                   value={number}
                   onChange={e => setNumber(e.target.value)}
@@ -1012,10 +1029,9 @@ export const CollaboratorsManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-gray-300 block mb-1">Bairro *</label>
+                <label className="text-gray-300 block mb-1">Bairro</label>
                 <input
                   type="text"
-                  required
                   placeholder="Bairro Industrial"
                   value={neighborhood}
                   onChange={e => setNeighborhood(e.target.value)}
@@ -1024,10 +1040,9 @@ export const CollaboratorsManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-gray-300 block mb-1">Cidade *</label>
+                <label className="text-gray-300 block mb-1">Cidade</label>
                 <input
                   type="text"
-                  required
                   placeholder="São Paulo"
                   value={city}
                   onChange={e => setCity(e.target.value)}
@@ -1036,10 +1051,9 @@ export const CollaboratorsManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-gray-300 block mb-1">CEP *</label>
+                <label className="text-gray-300 block mb-1">CEP</label>
                 <input
                   type="text"
-                  required
                   placeholder="00000-000"
                   value={zipCode}
                   onChange={e => setZipCode(e.target.value)}
@@ -1068,7 +1082,7 @@ export const CollaboratorsManager: React.FC = () => {
 
             {/* Seletor de Modelo de Remuneração: Diarista vs Mensalista */}
             <div className="mb-3">
-              <label className="text-gray-300 block mb-1.5 font-medium">Modelo de Remuneração *</label>
+              <label className="text-gray-300 block mb-1.5 font-medium">Modelo de Remuneração</label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
@@ -1122,10 +1136,9 @@ export const CollaboratorsManager: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
-                <label className="text-gray-300 block mb-1">Cargo / Função *</label>
+                <label className="text-gray-300 block mb-1">Cargo / Função</label>
                 <input
                   type="text"
-                  required
                   placeholder="Ex: Serralheiro Mestre"
                   value={role}
                   onChange={e => setRole(e.target.value)}
@@ -1135,14 +1148,13 @@ export const CollaboratorsManager: React.FC = () => {
 
               {paymentModel === 'diaria' ? (
                 <div>
-                  <label className="text-gray-300 block mb-1">Valor da Diária (R$) *</label>
+                  <label className="text-gray-300 block mb-1">Valor da Diária (R$)</label>
                   <div className="relative">
                     <span className="absolute left-3 top-2 text-emerald-400 font-mono text-xs font-bold">R$</span>
                     <input
                       type="number"
                       min="0"
                       step="10"
-                      required
                       placeholder="280"
                       value={dailyRate}
                       onChange={e => setDailyRate(Number(e.target.value))}
@@ -1153,14 +1165,13 @@ export const CollaboratorsManager: React.FC = () => {
               ) : (
                 <>
                   <div>
-                    <label className="text-gold-300 font-semibold block mb-1">Salário Mensal (R$) *</label>
+                    <label className="text-gold-300 font-semibold block mb-1">Salário Mensal (R$)</label>
                     <div className="relative">
                       <span className="absolute left-3 top-2 text-gold-400 font-mono text-xs font-bold">R$</span>
                       <input
                         type="number"
                         min="0"
                         step="50"
-                        required
                         placeholder="3000"
                         value={monthlySalary}
                         onChange={e => setMonthlySalary(Number(e.target.value))}
@@ -1190,10 +1201,9 @@ export const CollaboratorsManager: React.FC = () => {
               )}
 
               <div>
-                <label className="text-gray-300 block mb-1">Data de Admissão *</label>
+                <label className="text-gray-300 block mb-1">Data de Admissão</label>
                 <input
                   type="date"
-                  required
                   value={admissionDate}
                   onChange={e => setAdmissionDate(e.target.value)}
                   className="w-full bg-dark-950 border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-gold-500"
@@ -1201,7 +1211,7 @@ export const CollaboratorsManager: React.FC = () => {
               </div>
 
               <div className={paymentModel === 'mensal' ? 'sm:col-span-2 lg:col-span-4' : ''}>
-                <label className="text-gray-300 block mb-1">Status Operacional *</label>
+                <label className="text-gray-300 block mb-1">Status Operacional</label>
                 <select
                   value={status}
                   onChange={e => setStatus(e.target.value as CollaboratorStatus)}
