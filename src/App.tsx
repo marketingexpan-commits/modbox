@@ -13,6 +13,7 @@ import { EmployeeDashboard } from './components/employee/EmployeeDashboard';
 import { WelcomeScreen } from './components/common/WelcomeScreen';
 import { LoginScreen } from './components/common/LoginScreen';
 import { UpdateBanner } from './components/common/UpdateBanner';
+import { SyncStatusBanner } from './components/common/SyncStatusBanner';
 
 const SESSION_STORAGE_KEY = 'modbox_auth_session_v1';
 
@@ -145,6 +146,7 @@ export const App: React.FC = () => {
   return (
     <ModBoxProvider>
       <UpdateBanner />
+      <SyncStatusBanner />
       <MainApp />
     </ModBoxProvider>
   );

@@ -211,13 +211,13 @@ export const ModBoxProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [cashFlow]);
 
-  // Real-time synchronization with Firestore
+  // Real-time synchronization with Firestore (with automatic local-to-cloud recovery)
   useEffect(() => {
-    const unsubAdmins = subscribeToCollection<AdminUser>('admins', setAdmins, INITIAL_ADMINS);
-    const unsubContainers = subscribeToCollection<ContainerModel>('containers', setContainers, []);
-    const unsubCollaborators = subscribeToCollection<Collaborator>('collaborators', setCollaborators, []);
-    const unsubSales = subscribeToCollection<SaleOrder>('sales', setSales, INITIAL_SALES);
-    const unsubCashFlow = subscribeToCollection<CashFlowEntry>('cashflow', setCashFlow, INITIAL_CASH_FLOW);
+    const unsubAdmins = subscribeToCollection<AdminUser>('admins', setAdmins, INITIAL_ADMINS, `${STORAGE_KEY}_admins`);
+    const unsubContainers = subscribeToCollection<ContainerModel>('containers', setContainers, [], `${STORAGE_KEY}_containers`);
+    const unsubCollaborators = subscribeToCollection<Collaborator>('collaborators', setCollaborators, [], `${STORAGE_KEY}_collaborators`);
+    const unsubSales = subscribeToCollection<SaleOrder>('sales', setSales, INITIAL_SALES, `${STORAGE_KEY}_sales`);
+    const unsubCashFlow = subscribeToCollection<CashFlowEntry>('cashflow', setCashFlow, INITIAL_CASH_FLOW, `${STORAGE_KEY}_cashflow`);
 
     return () => {
       unsubAdmins();
