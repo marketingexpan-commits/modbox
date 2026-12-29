@@ -9,6 +9,7 @@ import { CollaboratorsManager } from './components/admin/CollaboratorsManager';
 import { ProductionPipeline } from './components/admin/ProductionPipeline';
 import { AdminsManager } from './components/admin/AdminsManager';
 import { ScheduleCalendar } from './components/admin/ScheduleCalendar';
+import { QuotesManager } from './components/admin/QuotesManager';
 import { EmployeeDashboard } from './components/employee/EmployeeDashboard';
 import { WelcomeScreen } from './components/common/WelcomeScreen';
 import { LoginScreen } from './components/common/LoginScreen';
@@ -111,6 +112,9 @@ const MainApp: React.FC = () => {
                 onNavigateToSale={() => handleNavigate('sales')}
                 onOpenNewSale={() => handleNavigate('sales')}
               />
+            )}
+            {currentTab === 'quotes' && (
+              <QuotesManager onNavigateToSales={() => handleNavigate('sales')} />
             )}
             {currentTab === 'containers' && <ContainersManager />}
             {currentTab === 'sales' && <SalesManager />}

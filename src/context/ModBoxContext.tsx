@@ -9,7 +9,8 @@ import {
   OperationalNote,
   AdminUser,
   ProjectExpense,
-  ProjectPhoto
+  ProjectPhoto,
+  QuoteItem
 } from '../types';
 import { 
   INITIAL_CONTAINERS, 
@@ -48,7 +49,7 @@ interface ModBoxContextType {
   deleteCollaborator: (id: string) => void;
 
   sales: SaleOrder[];
-  addSale: (sale: Omit<SaleOrder, 'id' | 'orderNumber' | 'createdAt'>) => void;
+  addSale: (sale: Omit<SaleOrder, 'id' | 'orderNumber' | 'createdAt'>) => string;
   updateSale: (id: string, sale: Partial<SaleOrder>) => void;
   updateSaleStatus: (id: string, status: ProductionStatus) => void;
   toggleChecklistItem: (saleId: string, itemKey: string) => void;
@@ -62,6 +63,11 @@ interface ModBoxContextType {
   cashFlow: CashFlowEntry[];
   addCashFlowEntry: (entry: Omit<CashFlowEntry, 'id'>) => void;
   deleteCashFlowEntry: (id: string) => void;
+
+  quotes: QuoteItem[];
+  addQuote: (quote: Omit<QuoteItem, 'id' | 'quoteNumber' | 'createdAt'>) => void;
+  updateQuote: (id: string, quote: Partial<QuoteItem>) => void;
+  deleteQuote: (id: string) => void;
 
   // Autenticação
   authenticateCollaborator: (cpf: string, pin: string) => Collaborator | null;
@@ -178,6 +184,16 @@ export const ModBoxProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   });
 
+  const [quotes, setQuotes] = useState<QuoteItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_quotes`);
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
   // Save to LocalStorage on change
   useEffect(() => {
     try {
@@ -211,6 +227,14 @@ export const ModBoxProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [cashFlow]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(`${STORAGE_KEY}_quotes`, JSON.stringify(quotes));
+    } catch (e) {
+      console.error('Failed to save quotes to localStorage', e);
+    }
+  }, [quotes]);
+
   // Real-time synchronization with Firestore (with automatic local-to-cloud recovery)
   useEffect(() => {
     const unsubAdmins = subscribeToCollection<AdminUser>('admins', setAdmins, INITIAL_ADMINS, `${STORAGE_KEY}_admins`);
@@ -218,6 +242,7 @@ export const ModBoxProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const unsubCollaborators = subscribeToCollection<Collaborator>('collaborators', setCollaborators, [], `${STORAGE_KEY}_collaborators`);
     const unsubSales = subscribeToCollection<SaleOrder>('sales', setSales, INITIAL_SALES, `${STORAGE_KEY}_sales`);
     const unsubCashFlow = subscribeToCollection<CashFlowEntry>('cashflow', setCashFlow, INITIAL_CASH_FLOW, `${STORAGE_KEY}_cashflow`);
+    const unsubQuotes = subscribeToCollection<QuoteItem>('quotes', setQuotes, [], `${STORAGE_KEY}_quotes`);
 
     return () => {
       unsubAdmins();
@@ -225,6 +250,7 @@ export const ModBoxProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubCollaborators();
       unsubSales();
       unsubCashFlow();
+      unsubQuotes();
     };
   }, []);
 
@@ -364,6 +390,8 @@ export const ModBoxProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setCashFlow(prev => [cfEntry, ...prev]);
       setFirestoreDoc('cashflow', cfEntry);
     }
+
+    return newSale.id;
   };
 
   const updateSale = (id: string, data: Partial<SaleOrder>) => {
@@ -539,6 +567,34 @@ export const ModBoxProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     deleteFirestoreDoc('cashflow', id);
   };
 
+  // Quotes (Agenda de Orçamentos) actions
+  const addQuote = (data: Omit<QuoteItem, 'id' | 'quoteNumber' | 'createdAt'>) => {
+    const year = new Date().getFullYear();
+    const seq = String(quotes.length + 1).padStart(3, '0');
+    const newQuote: QuoteItem = {
+      ...data,
+      id: `orc-${Date.now()}`,
+      quoteNumber: `ORC-${year}-${seq}`,
+      createdAt: new Date().toISOString().split('T')[0]
+    };
+    setQuotes(prev => [newQuote, ...prev]);
+    setFirestoreDoc('quotes', newQuote);
+  };
+
+  const updateQuote = (id: string, data: Partial<QuoteItem>) => {
+    setQuotes(prev => {
+      const updated = prev.map(q => q.id === id ? { ...q, ...data } : q);
+      const target = updated.find(q => q.id === id);
+      if (target) setFirestoreDoc('quotes', target);
+      return updated;
+    });
+  };
+
+  const deleteQuote = (id: string) => {
+    setQuotes(prev => prev.filter(q => q.id !== id));
+    deleteFirestoreDoc('quotes', id);
+  };
+
   // Project Photos actions
   const addProjectPhoto = (saleId: string, photoData: Omit<ProjectPhoto, 'id'>) => {
     const newPhoto: ProjectPhoto = { ...photoData, id: `photo-${Date.now()}` };
@@ -636,6 +692,10 @@ export const ModBoxProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       cashFlow,
       addCashFlowEntry,
       deleteCashFlowEntry,
+      quotes,
+      addQuote,
+      updateQuote,
+      deleteQuote,
       authenticateCollaborator,
       changeCollaboratorPin,
       authenticateAdmin,

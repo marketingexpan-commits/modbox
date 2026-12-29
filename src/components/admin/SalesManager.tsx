@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ShoppingBag, 
   Plus, 
@@ -15,18 +15,67 @@ import {
   Edit3, 
   Trash2,
   ExternalLink,
+  ChevronLeft,
   ChevronRight,
   Receipt,
   Coins,
   AlertCircle,
   HardHat,
   Camera,
-  X
+  X,
+  List,
+  LayoutGrid,
+  Package,
+  Wrench,
+  ChevronDown,
+  ChevronUp,
+  Check,
+  ArrowUpDown
 } from 'lucide-react';
 import { useModBox } from '../../context/ModBoxContext';
-import { SaleOrder, ProductionStatus, CashFlowCategory, ProjectExpense, Collaborator, ProjectPhoto } from '../../types';
+import { SaleOrder, ProductionStatus, CashFlowCategory, ProjectExpense, Collaborator, ProjectPhoto, MaterialStatus } from '../../types';
 import { Modal } from '../common/Modal';
 import { PRODUCTION_STAGES_CONFIG } from '../../data/mockData';
+
+const MATERIAL_STATUS_CONFIG: Record<MaterialStatus, { label: string; next: MaterialStatus; badgeClass: string; dotClass: string }> = {
+  nao_pedido: {
+    label: 'Não pedido',
+    next: 'pedido',
+    badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30 hover:bg-rose-500/25',
+    dotClass: 'bg-rose-400'
+  },
+  pedido: {
+    label: 'Pedido',
+    next: 'recebido',
+    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25',
+    dotClass: 'bg-amber-400'
+  },
+  recebido: {
+    label: 'Recebido',
+    next: 'nao_pedido',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25',
+    dotClass: 'bg-emerald-400'
+  }
+};
+
+const PRESET_PENDING_ITEMS = [
+  'Calha',
+  'Rufo',
+  'Telhas',
+  'Parafusos / Fixação',
+  'Estrutura / Perfis',
+  'Pintura / Acabamento',
+  'Elétrica',
+  'Hidráulica',
+  'Portas / Janelas',
+  'Vedação / Silicone'
+];
+
+const BRAZIL_STATES = [
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO',
+  'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI',
+  'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'
+];
 
 const EXPENSE_CATEGORY_LABELS: Record<string, string> = {
   materia_prima: 'Matéria-Prima / Aço Corten',
@@ -55,9 +104,453 @@ export const SalesManager: React.FC = () => {
   } = useModBox();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('todos');
+  const [statusFilter, setStatusFilter] = useState<string>('em_andamento');
+  const [sortBy, setSortBy] = useState<'montagem_desc' | 'montagem_asc' | 'recentes'>('montagem_desc');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(10);
+  const [viewMode, setViewMode] = useState<'resumo' | 'completo'>('resumo');
+  const [expandedSaleIds, setExpandedSaleIds] = useState<Record<string, boolean>>({});
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedSaleForOS, setSelectedSaleForOS] = useState<SaleOrder | null>(null);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, statusFilter, sortBy, pageSize]);
+
+  // Modal rápido de Material & Pendências da Obra
+  const [pendenciesSaleId, setPendenciesSaleId] = useState<string | null>(null);
+  const pendenciesSale = sales.find(s => s.id === pendenciesSaleId) || null;
+  const [editMaterialStatus, setEditMaterialStatus] = useState<MaterialStatus>('nao_pedido');
+  const [editPendingItems, setEditPendingItems] = useState<string[]>([]);
+  const [editPendingNotes, setEditPendingNotes] = useState<string>('');
+  const [customPendingInput, setCustomPendingInput] = useState<string>('');
+
+  const openPendenciesModal = (sale: SaleOrder) => {
+    setPendenciesSaleId(sale.id);
+    setEditMaterialStatus(sale.materialStatus || 'nao_pedido');
+    setEditPendingItems(sale.pendingItems || []);
+    setEditPendingNotes(sale.pendingNotes || '');
+    setCustomPendingInput('');
+  };
+
+  const toggleEditPendingItem = (item: string) => {
+    setEditPendingItems(prev =>
+      prev.includes(item) ? prev.filter(i => i !== item) : [...prev, item]
+    );
+  };
+
+  const handleAddCustomPendingItem = () => {
+    const trimmed = customPendingInput.trim();
+    if (!trimmed) return;
+    if (!editPendingItems.some(i => i.toLowerCase() === trimmed.toLowerCase())) {
+      setEditPendingItems(prev => [...prev, trimmed]);
+    }
+    setCustomPendingInput('');
+  };
+
+  const handleSavePendencies = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendenciesSaleId) return;
+    const trimmedCustom = customPendingInput.trim();
+    const finalItems =
+      trimmedCustom && !editPendingItems.some(i => i.toLowerCase() === trimmedCustom.toLowerCase())
+        ? [...editPendingItems, trimmedCustom]
+        : editPendingItems;
+
+    updateSale(pendenciesSaleId, {
+      materialStatus: editMaterialStatus,
+      pendingItems: finalItems,
+      pendingNotes: editPendingNotes.trim()
+    });
+    setPendenciesSaleId(null);
+  };
+
+  const handleCycleMaterialStatus = (sale: SaleOrder) => {
+    const current: MaterialStatus = sale.materialStatus || 'nao_pedido';
+    const next = MATERIAL_STATUS_CONFIG[current].next;
+    updateSale(sale.id, { materialStatus: next });
+  };
+
+  const toggleExpandSale = (saleId: string) => {
+    setExpandedSaleIds(prev => ({ ...prev, [saleId]: !prev[saleId] }));
+  };
+
+  const handlePrintOS = (sale: SaleOrder) => {
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      alert('Por favor, permita pop-ups no navegador para gerar o PDF da Ordem de Serviço.');
+      return;
+    }
+
+    const assignedCols = collaborators.filter(c => sale.assignedCollaboratorIds.includes(c.id));
+    const teamLabel = assignedCols.length > 0
+      ? assignedCols.map(c => c.name).join(', ')
+      : 'A definir';
+
+    const linkedModel = containers.find(c => c.id === sale.containerModelId);
+    const dims = sale.customDimensions || linkedModel?.dimensions;
+    const dimsLabel = dims
+      ? `${dims.length}m × ${dims.width}m × ${dims.height}m`
+      : '';
+
+    const startDateFmt = new Date(sale.schedule.scheduledDate + 'T00:00:00').toLocaleDateString('pt-BR');
+    const endDateFmt = sale.schedule.endDate && sale.schedule.endDate !== sale.schedule.scheduledDate
+      ? ` até ${new Date(sale.schedule.endDate + 'T00:00:00').toLocaleDateString('pt-BR')}`
+      : '';
+    const durationDays = sale.schedule.estimatedDurationDays || 1;
+    const emittedAt = new Date().toLocaleString('pt-BR');
+    const logoUrl = `${window.location.origin}/modbox_logo_dourado.png`;
+
+    const streetLine = [sale.installationAddress.street, sale.installationAddress.number]
+      .filter(v => v && v !== '-')
+      .join(', ') || 'Não informado';
+    const complementSuffix = sale.installationAddress.complement ? ` (${sale.installationAddress.complement})` : '';
+    const cityState = [sale.installationAddress.city, sale.installationAddress.state]
+      .filter(v => v && v !== '-')
+      .join('/');
+    const neighborhoodLine = [sale.installationAddress.neighborhood, cityState]
+      .filter(v => v && v !== '-')
+      .join(' - ');
+    const cepSuffix = sale.installationAddress.zipCode && sale.installationAddress.zipCode !== '-'
+      ? ` • CEP ${sale.installationAddress.zipCode}`
+      : '';
+
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html lang="pt-BR">
+      <head>
+        <meta charset="UTF-8" />
+        <title>Ordem de Serviço ${sale.orderNumber} — ${sale.client.name}</title>
+        <style>
+          @page {
+            size: A4 portrait;
+            margin: 12mm;
+          }
+          * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          body {
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: #111827;
+            background: #ffffff;
+            font-size: 11px;
+            line-height: 1.45;
+          }
+          .report-header {
+            background-color: #0d0d11;
+            color: #ffffff;
+            padding: 18px 24px;
+            border-radius: 10px 10px 0 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+          }
+          .brand-logo {
+            height: 48px;
+            width: auto;
+            object-fit: contain;
+          }
+          .header-meta {
+            text-align: right;
+          }
+          .header-title {
+            font-size: 11px;
+            font-weight: 600;
+            color: #e5e7eb;
+            text-transform: uppercase;
+            letter-spacing: 1.2px;
+          }
+          .header-order {
+            font-size: 13px;
+            font-weight: 800;
+            color: #eab308;
+            font-family: Consolas, Monaco, monospace;
+            margin-top: 3px;
+          }
+          .header-emitted {
+            font-size: 9px;
+            color: #9ca3af;
+            margin-top: 2px;
+          }
+          .yellow-divider {
+            width: 100%;
+            height: 5px;
+            background: linear-gradient(90deg, #eab308 0%, #facc15 50%, #ca8a04 100%);
+            background-color: #eab308;
+            margin-bottom: 18px;
+          }
+          .meta-bar {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 14px;
+          }
+          .meta-card {
+            border: 1px solid #e5e7eb;
+            background: #f9fafb;
+            border-radius: 8px;
+            padding: 10px 14px;
+          }
+          .meta-card.highlight {
+            border-color: #eab308;
+            background: #fefce8;
+          }
+          .label {
+            font-size: 9px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #6b7280;
+            letter-spacing: 0.5px;
+            margin-bottom: 4px;
+          }
+          .value {
+            font-size: 12px;
+            font-weight: 700;
+            color: #111827;
+          }
+          .subvalue {
+            font-size: 10px;
+            color: #4b5563;
+            margin-top: 2px;
+          }
+          .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 14px;
+          }
+          .box {
+            border: 1px solid #e5e7eb;
+            background: #f9fafb;
+            border-radius: 8px;
+            padding: 12px 14px;
+          }
+          .box-title {
+            font-size: 9.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            color: #a16207;
+            letter-spacing: 0.6px;
+            margin-bottom: 6px;
+            border-bottom: 1px solid #e5e7eb;
+            padding-bottom: 4px;
+          }
+          .client-name {
+            font-size: 13px;
+            font-weight: 800;
+            color: #111827;
+            margin-bottom: 3px;
+          }
+          .section-box {
+            border: 1px solid #e5e7eb;
+            background: #ffffff;
+            border-radius: 8px;
+            padding: 12px 14px;
+            margin-bottom: 14px;
+          }
+          .tag-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 6px;
+          }
+          .tag {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 700;
+            background: #fef9c3;
+            color: #854d0e;
+            border: 1px solid #fde047;
+          }
+          .checklist-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px 18px;
+            margin-top: 8px;
+          }
+          .check-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 11px;
+            color: #1f2937;
+          }
+          .checkbox {
+            width: 14px;
+            height: 14px;
+            border: 1.5px solid #374151;
+            border-radius: 3px;
+            flex-shrink: 0;
+          }
+          .notes-lines {
+            margin-top: 8px;
+          }
+          .note-line {
+            border-bottom: 1px dashed #d1d5db;
+            height: 24px;
+          }
+          .signatures {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 36px;
+            margin-top: 48px;
+            padding: 0 12px;
+          }
+          .sig-block {
+            text-align: center;
+          }
+          .sig-line {
+            border-top: 1px solid #374151;
+            padding-top: 6px;
+            font-size: 10.5px;
+            font-weight: 700;
+            color: #111827;
+          }
+          .sig-sub {
+            font-size: 9.5px;
+            color: #6b7280;
+            margin-top: 2px;
+          }
+          .report-footer {
+            margin-top: 34px;
+            padding-top: 10px;
+            border-top: 1px solid #e5e7eb;
+            display: flex;
+            justify-content: space-between;
+            font-size: 9px;
+            color: #6b7280;
+          }
+        </style>
+      </head>
+      <body>
+        <!-- Cabeçalho com Logotipo da ModBox -->
+        <header class="report-header">
+          <img id="modbox-logo" src="${logoUrl}" alt="ModBox Logo" class="brand-logo" />
+          <div class="header-meta">
+            <div class="header-title">Ordem de Serviço</div>
+            <div class="header-order">${sale.orderNumber}</div>
+            <div class="header-emitted">Emitido em: ${emittedAt}</div>
+          </div>
+        </header>
+
+        <!-- Linha Amarela Logo Abaixo -->
+        <div class="yellow-divider"></div>
+
+        <!-- Agendamento & Equipe -->
+        <section class="meta-bar">
+          <div class="meta-card highlight">
+            <div class="label">Data de Montagem</div>
+            <div class="value">${startDateFmt}${endDateFmt}</div>
+            <div class="subvalue">Horário: ${sale.schedule.scheduledTime} • Previsão: ${durationDays} ${durationDays === 1 ? 'dia' : 'dias'}</div>
+          </div>
+          <div class="meta-card">
+            <div class="label">Equipe Responsável</div>
+            <div class="value">${teamLabel}</div>
+          </div>
+        </section>
+
+        <!-- Cliente e Local -->
+        <section class="grid-2">
+          <div class="box">
+            <div class="box-title">Dados do Cliente</div>
+            <div class="client-name">${sale.client.name}</div>
+            <div class="subvalue"><strong>CPF/CNPJ:</strong> ${sale.client.document && sale.client.document !== '-' ? sale.client.document : 'Não informado'}</div>
+            <div class="subvalue"><strong>Telefone:</strong> ${sale.client.phone && sale.client.phone !== '-' ? sale.client.phone : 'Não informado'}</div>
+          </div>
+
+          <div class="box">
+            <div class="box-title">Local da Montagem</div>
+            <div class="value">${streetLine}${complementSuffix}</div>
+            ${neighborhoodLine || cepSuffix ? `<div class="subvalue">${neighborhoodLine}${cepSuffix}</div>` : ''}
+            ${sale.installationAddress.landmark ? `<div class="subvalue" style="color: #854d0e; margin-top: 4px;"><strong>Referência / Acesso:</strong> ${sale.installationAddress.landmark}</div>` : ''}
+          </div>
+        </section>
+
+        <!-- Serviço / Produto -->
+        <section class="section-box">
+          <div class="box-title">Serviço / Produto</div>
+          <div class="client-name" style="font-size: 12.5px;">${sale.containerName}</div>
+          ${dimsLabel ? `<div class="subvalue"><strong>Dimensões:</strong> ${dimsLabel}</div>` : ''}
+          ${sale.customizations.length > 0 ? `
+            <div class="subvalue" style="margin-top: 4px;"><strong>Opcionais / Personalizações:</strong></div>
+            <div class="tag-list">
+              ${sale.customizations.map(c => `<span class="tag">${c}</span>`).join('')}
+            </div>
+          ` : ''}
+        </section>
+
+        <!-- Conferência de Entrega -->
+        <section class="section-box">
+          <div class="box-title">Conferência de Entrega</div>
+          <div class="checklist-grid">
+            <div class="check-item"><span class="checkbox"></span><span>Estrutura instalada e alinhada</span></div>
+            <div class="check-item"><span class="checkbox"></span><span>Fixação e vedação conferidas</span></div>
+            <div class="check-item"><span class="checkbox"></span><span>Acabamento e limpeza do local</span></div>
+            <div class="check-item"><span class="checkbox"></span><span>Serviço conferido e aprovado pelo cliente</span></div>
+          </div>
+
+          <div style="margin-top: 16px;">
+            <div class="label">Observações de Campo</div>
+            <div class="notes-lines">
+              <div class="note-line"></div>
+              <div class="note-line"></div>
+              <div class="note-line"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Assinaturas -->
+        <section class="signatures">
+          <div class="sig-block">
+            <div class="sig-line">Responsável pela Montagem</div>
+            <div class="sig-sub">ModBox</div>
+          </div>
+          <div class="sig-block">
+            <div class="sig-line">Cliente</div>
+            <div class="sig-sub">${sale.client.name}</div>
+          </div>
+        </section>
+
+        <footer class="report-footer">
+          <span>MODBOX CONTÊINERES MODERNOS E COBERTURAS METÁLICAS</span>
+          <span>Ordem de Serviço • ${sale.orderNumber}</span>
+        </footer>
+
+        <script>
+          (function() {
+            var img = document.getElementById('modbox-logo');
+            var printed = false;
+            function triggerPrint() {
+              if (printed) return;
+              printed = true;
+              setTimeout(function() {
+                window.focus();
+                window.print();
+              }, 150);
+            }
+            if (img && !img.complete) {
+              img.onload = triggerPrint;
+              img.onerror = triggerPrint;
+              setTimeout(triggerPrint, 1000);
+            } else {
+              triggerPrint();
+            }
+          })();
+        </script>
+      </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
+  };
 
   // Form State
   const [editingSaleId, setEditingSaleId] = useState<string | null>(null);
@@ -74,7 +567,7 @@ export const SalesManager: React.FC = () => {
   const [complement, setComplement] = useState('');
   const [neighborhood, setNeighborhood] = useState('');
   const [city, setCity] = useState('');
-  const [state, setState] = useState('SP');
+  const [state, setState] = useState('PR');
   const [zipCode, setZipCode] = useState('');
   const [landmark, setLandmark] = useState('');
 
@@ -133,7 +626,7 @@ export const SalesManager: React.FC = () => {
     setComplement('');
     setNeighborhood('');
     setCity('');
-    setState('SP');
+    setState('PR');
     setZipCode('');
     setLandmark('');
     const defaultCnt = containers[0];
@@ -327,10 +820,19 @@ export const SalesManager: React.FC = () => {
         status: existing?.status || salePayload.status,
         checklist: existing?.checklist || salePayload.checklist,
         notes: existing?.notes || salePayload.notes,
-        expenses: existing?.expenses || []
+        expenses: existing?.expenses || [],
+        photos: existing?.photos || [],
+        materialStatus: existing?.materialStatus || 'nao_pedido',
+        pendingItems: existing?.pendingItems || [],
+        pendingNotes: existing?.pendingNotes || ''
       });
     } else {
-      addSale(salePayload);
+      addSale({
+        ...salePayload,
+        materialStatus: 'nao_pedido',
+        pendingItems: [],
+        pendingNotes: ''
+      });
     }
     setIsModalOpen(false);
   };
@@ -339,14 +841,68 @@ export const SalesManager: React.FC = () => {
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
   };
 
-  const filteredSales = sales.filter(s => {
-    const matchesSearch = s.orderNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          s.client.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          s.containerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          s.installationAddress.city.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus = statusFilter === 'todos' || s.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  const getSaleSortTimestamp = (sale: SaleOrder): number => {
+    const idMatch = sale.id.match(/(\d{12,})/);
+    if (idMatch) return Number(idMatch[1]);
+    return new Date((sale.createdAt || '1970-01-01') + 'T00:00:00').getTime();
+  };
+
+  const filteredSales = sales
+    .filter(s => {
+      const term = searchTerm.toLowerCase();
+      const matchesSearch = s.orderNumber.toLowerCase().includes(term) ||
+                            s.client.name.toLowerCase().includes(term) ||
+                            s.containerName.toLowerCase().includes(term) ||
+                            s.installationAddress.city.toLowerCase().includes(term) ||
+                            (s.pendingItems || []).some(item => item.toLowerCase().includes(term)) ||
+                            (s.pendingNotes || '').toLowerCase().includes(term);
+
+      const hasPendencies = (s.pendingItems?.length || 0) > 0 || Boolean(s.pendingNotes?.trim());
+      const isMaterialPending = (s.materialStatus || 'nao_pedido') !== 'recebido' && s.status !== 'concluido';
+
+      const matchesStatus =
+        statusFilter === 'todos'
+          ? true
+          : statusFilter === 'em_andamento'
+            ? s.status !== 'concluido'
+            : statusFilter === 'pendencias'
+              ? hasPendencies
+              : statusFilter === 'material_pendente'
+                ? isMaterialPending
+                : s.status === statusFilter;
+
+      return matchesSearch && matchesStatus;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'montagem_desc') {
+        const da = a.schedule?.scheduledDate || '0000-00-00';
+        const db = b.schedule?.scheduledDate || '0000-00-00';
+        const cmp = db.localeCompare(da);
+        return cmp !== 0 ? cmp : getSaleSortTimestamp(b) - getSaleSortTimestamp(a);
+      }
+      if (sortBy === 'montagem_asc') {
+        const da = a.schedule?.scheduledDate || '9999-12-31';
+        const db = b.schedule?.scheduledDate || '9999-12-31';
+        const cmp = da.localeCompare(db);
+        return cmp !== 0 ? cmp : getSaleSortTimestamp(a) - getSaleSortTimestamp(b);
+      }
+      const dateCompare = (b.createdAt || '').localeCompare(a.createdAt || '');
+      if (dateCompare !== 0) return dateCompare;
+      return getSaleSortTimestamp(b) - getSaleSortTimestamp(a);
+    });
+
+  const inProgressCount = sales.filter(s => s.status !== 'concluido').length;
+  const pendingDetailCount = sales.filter(
+    s => (s.pendingItems?.length || 0) > 0 || Boolean(s.pendingNotes?.trim())
+  ).length;
+  const materialPendingCount = sales.filter(
+    s => (s.materialStatus || 'nao_pedido') !== 'recebido' && s.status !== 'concluido'
+  ).length;
+
+  const totalPages = Math.max(1, Math.ceil(filteredSales.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
+  const paginatedSales = filteredSales.slice(startIndex, startIndex + pageSize);
 
   return (
     <div className="space-y-6">
@@ -368,53 +924,497 @@ export const SalesManager: React.FC = () => {
         </button>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="relative w-full md:w-96">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Buscar por cliente, pedido MBX ou cidade..."
-            value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
-            className="w-full bg-dark-850 border border-white/10 rounded-xl pl-10 pr-4 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-gold-500/50"
-          />
+      {/* Filter, Search and View Mode Bar */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          <div className="relative w-full md:w-96">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Buscar por cliente, pedido, cidade ou pendência (ex: calha)..."
+              value={searchTerm}
+              onChange={e => setSearchTerm(e.target.value)}
+              className="w-full bg-dark-850 border border-white/10 rounded-xl pl-10 pr-4 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-gold-500/50"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-auto shrink-0">
+            {/* Ordenação */}
+            <div className="flex items-center gap-1.5 bg-dark-850 px-2.5 py-1.5 rounded-xl border border-white/10 text-xs">
+              <ArrowUpDown className="w-3.5 h-3.5 text-gold-400 shrink-0" />
+              <select
+                value={sortBy}
+                onChange={e => setSortBy(e.target.value as 'montagem_desc' | 'montagem_asc' | 'recentes')}
+                className="bg-transparent text-gray-200 font-semibold focus:outline-none cursor-pointer"
+                title="Ordenar pedidos"
+              >
+                <option value="montagem_desc" className="bg-dark-900">Montagem (mais recente)</option>
+                <option value="montagem_asc" className="bg-dark-900">Montagem (mais antiga)</option>
+                <option value="recentes" className="bg-dark-900">Últimos cadastrados</option>
+              </select>
+            </div>
+
+            {/* Alternador Lista Resumida vs Cards Completos */}
+            <div className="flex items-center bg-dark-850 p-1 rounded-xl border border-white/10">
+              <button
+                type="button"
+                onClick={() => setViewMode('resumo')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === 'resumo'
+                    ? 'bg-gold-500 text-black shadow-sm'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>Lista Resumida</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('completo')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === 'completo'
+                    ? 'bg-gold-500 text-black shadow-sm'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Cards Completos</span>
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Status Filter */}
-        <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1">
+        {/* Status & Quick Operational Filters */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           <button
-            onClick={() => setStatusFilter('todos')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
-              statusFilter === 'todos' ? 'bg-gold-500 text-black font-bold' : 'bg-dark-850 text-gray-400 hover:text-white'
+            onClick={() => setStatusFilter('em_andamento')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
+              statusFilter === 'em_andamento' ? 'bg-gold-500 text-black font-bold' : 'bg-dark-850 text-gray-400 hover:text-white border border-white/5'
             }`}
           >
-            Todas as Vendas ({sales.length})
+            Em Andamento ({inProgressCount})
+          </button>
+          <button
+            onClick={() => setStatusFilter('material_pendente')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
+              statusFilter === 'material_pendente' ? 'bg-amber-500 text-black font-bold' : 'bg-dark-850 text-amber-300/90 hover:text-white border border-amber-500/20'
+            }`}
+          >
+            Material Pendente ({materialPendingCount})
+          </button>
+          <button
+            onClick={() => setStatusFilter('pendencias')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
+              statusFilter === 'pendencias' ? 'bg-rose-500 text-white font-bold' : 'bg-dark-850 text-rose-300/90 hover:text-white border border-rose-500/20'
+            }`}
+          >
+            Com Pendências ({pendingDetailCount})
           </button>
           <button
             onClick={() => setStatusFilter('montagem_local')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
-              statusFilter === 'montagem_local' ? 'bg-amber-500 text-black font-bold' : 'bg-dark-850 text-gray-400 hover:text-white'
+            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
+              statusFilter === 'montagem_local' ? 'bg-gold-500 text-black font-bold' : 'bg-dark-850 text-gray-400 hover:text-white border border-white/5'
             }`}
           >
             Em Montagem ({sales.filter(s => s.status === 'montagem_local').length})
           </button>
           <button
             onClick={() => setStatusFilter('concluido')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
-              statusFilter === 'concluido' ? 'bg-emerald-500 text-black font-bold' : 'bg-dark-850 text-gray-400 hover:text-white'
+            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
+              statusFilter === 'concluido' ? 'bg-emerald-500 text-black font-bold' : 'bg-dark-850 text-gray-400 hover:text-white border border-white/5'
             }`}
           >
             Entregues ({sales.filter(s => s.status === 'concluido').length})
           </button>
+          <button
+            onClick={() => setStatusFilter('todos')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
+              statusFilter === 'todos' ? 'bg-gold-500 text-black font-bold' : 'bg-dark-850 text-gray-400 hover:text-white border border-white/5'
+            }`}
+          >
+            Todas ({sales.length})
+          </button>
         </div>
       </div>
 
-      {/* Sales Orders List Cards */}
-      <div className="space-y-4">
-        {filteredSales.map(sale => {
+      {/* Sales Orders List */}
+      {filteredSales.length === 0 ? (
+        <div className="bg-dark-850 border border-white/5 rounded-2xl p-10 text-center text-sm text-gray-400">
+          Nenhum pedido encontrado para os filtros selecionados.
+        </div>
+      ) : viewMode === 'resumo' ? (
+        /* Visão Lista Resumida (Operacional para o dia a dia) */
+        <div className="bg-dark-850 border border-white/5 rounded-2xl overflow-hidden divide-y divide-white/5">
+          {/* Cabeçalho da Lista (Desktop) */}
+          <div className="hidden lg:grid lg:grid-cols-12 gap-3 px-4 py-2.5 bg-dark-900/80 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+            <div className="col-span-3">Pedido / Cliente</div>
+            <div className="col-span-2">Status da Obra</div>
+            <div className="col-span-2">Material</div>
+            <div className="col-span-3">Pendências / Detalhes</div>
+            <div className="col-span-2 text-right">Ações</div>
+          </div>
+
+          {paginatedSales.map(sale => {
+            const assignedCols = collaborators.filter(c => sale.assignedCollaboratorIds.includes(c.id));
+            const stageConfig = PRODUCTION_STAGES_CONFIG.find(st => st.id === sale.status);
+            const matStatus: MaterialStatus = sale.materialStatus || 'nao_pedido';
+            const matConfig = MATERIAL_STATUS_CONFIG[matStatus];
+            const pendingItems = sale.pendingItems || [];
+            const pendingNotes = sale.pendingNotes || '';
+            const hasPendencies = pendingItems.length > 0 || Boolean(pendingNotes.trim());
+            const isExpanded = Boolean(expandedSaleIds[sale.id]);
+            const expenses = sale.expenses || [];
+            const actualCost = expenses.reduce((sum, e) => sum + e.amount, 0);
+            const budgetedCost = sale.financials.productionCost;
+            const budgetVariance = budgetedCost - actualCost;
+            const isOverBudget = actualCost > budgetedCost;
+            const realProfit = sale.financials.totalAmount - actualCost;
+            const realMargin = sale.financials.totalAmount > 0 ? (realProfit / sale.financials.totalAmount) * 100 : 0;
+
+            return (
+              <div key={sale.id} className="transition-colors">
+                {/* Linha Resumida */}
+                <div className={`px-4 py-3 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center hover:bg-dark-800/50 transition-colors ${isExpanded ? 'bg-dark-800/40' : ''}`}>
+                  {/* 1. Pedido & Cliente */}
+                  <div className="lg:col-span-3 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-[11px] font-extrabold text-gold-400 px-2 py-0.5 rounded-md bg-gold-500/10 border border-gold-500/25 shrink-0">
+                        {sale.orderNumber}
+                      </span>
+                      <span className="font-bold text-white text-sm truncate" title={sale.client.name}>
+                        {sale.client.name}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-gray-400 mt-1 flex items-center gap-1.5 truncate">
+                      <span className="truncate">{sale.containerName}</span>
+                      {sale.installationAddress.city && (
+                        <>
+                          <span className="text-gray-600">•</span>
+                          <span className="shrink-0">
+                            {[sale.installationAddress.city, sale.installationAddress.state].filter(Boolean).join('/')}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 2. Status da Obra & Data */}
+                  <div className="lg:col-span-2 flex lg:flex-col items-center lg:items-start justify-between gap-1">
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-gold-500/15 text-gold-300 border border-gold-500/25 truncate max-w-full">
+                      {stageConfig?.label || sale.status}
+                    </span>
+                    <div className="text-[11px] text-gray-400 flex items-center gap-1 font-mono" title="Data agendada da montagem">
+                      <Calendar className="w-3 h-3 text-gray-500 shrink-0" />
+                      <span>Montagem: {new Date(sale.schedule.scheduledDate + 'T00:00:00').toLocaleDateString('pt-BR')}</span>
+                    </div>
+                  </div>
+
+                  {/* 3. Material (3 etapas clicável) */}
+                  <div className="lg:col-span-2 flex items-center gap-2">
+                    <span className="lg:hidden text-[10px] font-bold uppercase text-gray-500">Material:</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCycleMaterialStatus(sale)}
+                      title="Clique para avançar a etapa do material (Não pedido → Pedido → Recebido)"
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${matConfig.badgeClass}`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${matConfig.dotClass}`} />
+                      <span>{matConfig.label}</span>
+                    </button>
+                  </div>
+
+                  {/* 4. Pendências / Falta Detalhe */}
+                  <div className="lg:col-span-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => openPendenciesModal(sale)}
+                      className="inline-flex max-w-full text-left group cursor-pointer"
+                      title="Clique para marcar pendências (calha, rufo, etc.) ou alterar status do material"
+                    >
+                      {hasPendencies ? (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {pendingItems.map((item, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 group-hover:border-rose-400"
+                            >
+                              <Wrench className="w-2.5 h-2.5 shrink-0" />
+                              <span>Falta: {item}</span>
+                            </span>
+                          ))}
+                          {pendingNotes && (
+                            <span className="text-[11px] text-amber-300/90 truncate max-w-full block mt-0.5" title={pendingNotes}>
+                              Obs: {pendingNotes}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-dark-900 text-gray-400 border border-white/10 group-hover:border-gold-500/40 group-hover:text-gold-300 transition-colors">
+                          <Wrench className="w-3 h-3" />
+                          <span>Sem pendências • + Anotar</span>
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* 5. Ações Rápidas + Expandir */}
+                  <div className="lg:col-span-2 flex items-center justify-between lg:justify-end gap-1.5 pt-2 lg:pt-0 border-t border-white/5 lg:border-t-0">
+                    <div className="lg:hidden text-xs font-mono font-bold text-gold-400">
+                      {formatCurrency(sale.financials.totalAmount)}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSaleForCostsId(sale.id)}
+                        title={`Custos da Obra (${expenses.length})`}
+                        className="p-1.5 text-gray-400 hover:text-gold-400 hover:bg-dark-750 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Receipt className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditSaleModal(sale)}
+                        title="Editar Venda"
+                        className="p-1.5 text-gray-400 hover:text-gold-400 hover:bg-dark-750 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleExpandSale(sale.id)}
+                        title={isExpanded ? 'Ocultar detalhes' : 'Ver todos os detalhes do pedido'}
+                        className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                          isExpanded
+                            ? 'bg-gold-500 text-black border-gold-500'
+                            : 'bg-dark-900 text-gray-300 hover:text-white border-white/10 hover:border-gold-500/40'
+                        }`}
+                      >
+                        <span>{isExpanded ? 'Ocultar' : 'Detalhes'}</span>
+                        {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Detalhes Completos Expansíveis (sem perder nenhuma informação) */}
+                {isExpanded && (
+                  <div className="px-4 pb-5 pt-2 bg-dark-900/40 border-t border-white/5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400">
+                      <span>
+                        Pedido criado em {new Date(sale.createdAt + 'T00:00:00').toLocaleDateString('pt-BR')}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSaleForOS(sale)}
+                          className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-dark-750 hover:bg-dark-700 text-gold-400 border border-gold-500/20 transition-all cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Imprimir OS</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm(`Excluir a venda ${sale.orderNumber}?`)) {
+                              deleteSale(sale.id);
+                            }
+                          }}
+                          className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-xl text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Excluir</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                      {/* 1. Cliente */}
+                      <div className="bg-dark-900 p-3.5 rounded-xl border border-white/5 space-y-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gold-400/80 block">
+                          Cliente & Contato
+                        </span>
+                        <div className="font-bold text-sm text-white">{sale.client.name}</div>
+                        <div className="text-gray-400 font-mono text-[11px]">Doc: {sale.client.document}</div>
+                        <div className="text-gray-300 flex items-center gap-1">
+                          <Phone className="w-3.5 h-3.5 text-gold-500" />
+                          <span>{sale.client.phone}</span>
+                        </div>
+                        <div className="text-gray-400 truncate">{sale.client.email}</div>
+                      </div>
+
+                      {/* 2. Produto */}
+                      <div className="bg-dark-900 p-3.5 rounded-xl border border-white/5 space-y-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gold-400/80 block">
+                          Produto & Personalizações
+                        </span>
+                        <div className="font-bold text-sm text-white">{sale.containerName}</div>
+                        {sale.customizations.length > 0 ? (
+                          <div className="space-y-1 mt-1">
+                            {sale.customizations.map((cust, idx) => (
+                              <div key={idx} className="text-gray-300 flex items-center gap-1 text-[11px]">
+                                <span className="text-gold-500 font-bold">•</span>
+                                <span>{cust}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-gray-500 text-[11px]">Sem opcionais adicionais</span>
+                        )}
+                      </div>
+
+                      {/* 3. Agenda & Local */}
+                      <div className="bg-dark-900 p-3.5 rounded-xl border border-white/5 space-y-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gold-400/80 block">
+                          Agenda & Local de Montagem
+                        </span>
+                        <div className="font-bold text-sm text-gold-300 flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span>
+                            {new Date(sale.schedule.scheduledDate + 'T00:00:00').toLocaleDateString('pt-BR')}
+                            {sale.schedule.endDate && sale.schedule.endDate !== sale.schedule.scheduledDate
+                              ? ` até ${new Date(sale.schedule.endDate + 'T00:00:00').toLocaleDateString('pt-BR')} (${sale.schedule.estimatedDurationDays || 1} dias)`
+                              : ` (${sale.schedule.estimatedDurationDays || 1} dia)`
+                            } às {sale.schedule.scheduledTime}
+                          </span>
+                        </div>
+                        <div className="text-gray-300 flex items-start gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-gold-500 shrink-0 mt-0.5" />
+                          <span className="leading-tight">
+                            {sale.installationAddress.street}, {sale.installationAddress.number}
+                            {sale.installationAddress.complement && ` - ${sale.installationAddress.complement}`}<br />
+                            {sale.installationAddress.neighborhood} - {sale.installationAddress.city}/{sale.installationAddress.state}
+                          </span>
+                        </div>
+                        <div className="text-gray-400 text-[11px] pt-1 border-t border-white/5">
+                          Equipe escalada: <span className="text-white font-medium">{assignedCols.map(c => c.name.split(' ')[0]).join(', ') || 'A definir'}</span>
+                        </div>
+                      </div>
+
+                      {/* 4. Valores */}
+                      <div className="bg-dark-900 p-3.5 rounded-xl border border-gold-500/20 space-y-1.5 flex flex-col justify-between">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-gold-400 block">
+                            Valores da Venda
+                          </span>
+                          <div className="text-base font-extrabold text-gold-400 font-mono mt-1">
+                            {formatCurrency(sale.financials.totalAmount)}
+                          </div>
+                          <div className="text-[11px] text-gray-300 mt-1">
+                            Entrada: <span className="font-mono text-emerald-400">{formatCurrency(sale.financials.downPayment)}</span>
+                          </div>
+                          <div className="text-[11px] text-gray-400">
+                            Saldo restante: <span className="font-mono text-amber-300">{formatCurrency(sale.financials.balanceDue)}</span>
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-white/5 flex items-center justify-between">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            sale.financials.paymentStatus === 'pago'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                          }`}>
+                            {sale.financials.paymentStatus}
+                          </span>
+                          <span className="text-[10px] text-gray-400">
+                            Margem: {formatCurrency(sale.financials.grossProfit)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Centro de Custos */}
+                    <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-dark-900/80 p-3.5 rounded-xl border border-gold-500/15">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 text-xs">
+                        <div className="flex items-center gap-1.5 text-gold-400 font-bold uppercase tracking-wider text-[11px]">
+                          <Coins className="w-4 h-4 text-gold-400" />
+                          <span>Centro de Custos:</span>
+                        </div>
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <span className="text-gray-400">
+                            Orçado: <strong className="text-white font-mono">{formatCurrency(budgetedCost)}</strong>
+                          </span>
+                          <span className="text-gray-400">
+                            Gastos Reais: <strong className="text-amber-400 font-mono">{formatCurrency(actualCost)}</strong>
+                            <span className="text-[10px] text-gray-400 ml-1">({expenses.length})</span>
+                          </span>
+                          <span className="text-gray-400">
+                            Lucro Real: <strong className={`font-mono font-bold ${realProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              {formatCurrency(realProfit)} ({realMargin.toFixed(1)}%)
+                            </strong>
+                          </span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            isOverBudget
+                              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                          }`}>
+                            {isOverBudget
+                              ? `Estourou (-${formatCurrency(Math.abs(budgetVariance))})`
+                              : `Dentro do orçamento (+${formatCurrency(budgetVariance)})`
+                            }
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSaleForCostsId(sale.id)}
+                        className="flex items-center justify-center gap-2 text-xs font-bold px-4 py-2 rounded-xl bg-gold-500 hover:bg-gold-600 text-black transition-all whitespace-nowrap shadow-sm shrink-0 cursor-pointer"
+                      >
+                        <Receipt className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>Custos da Obra ({expenses.length})</span>
+                      </button>
+                    </div>
+
+                    {/* Galeria de Fotos da Obra */}
+                    {(sale.photos || []).length > 0 && (
+                      <div className="pt-2 space-y-2">
+                        <div className="flex items-center gap-1.5">
+                          <Camera className="w-4 h-4 text-gold-400" />
+                          <span className="text-xs font-bold text-gold-400 uppercase tracking-wider">
+                            Galeria de Fotos — {(sale.photos || []).length} foto{(sale.photos || []).length !== 1 ? 's' : ''}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                          {(sale.photos || []).map(photo => (
+                            <div key={photo.id} className="relative group">
+                              <img
+                                src={photo.url}
+                                alt={photo.caption || 'Foto da obra'}
+                                className="w-full h-24 object-cover rounded-xl border border-white/10 cursor-pointer hover:border-gold-500/50 transition-all"
+                                onClick={() => setAdminLightbox(photo)}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (window.confirm('Excluir esta foto da obra?')) {
+                                    deleteProjectPhoto(sale.id, photo.id, photo.storagePath);
+                                  }
+                                }}
+                                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-500/80 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-rose-500"
+                                title="Excluir foto"
+                              >
+                                <X className="w-2.5 h-2.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        /* Sales Orders List Cards (Visão Completa) */
+        <div className="space-y-4">
+        {paginatedSales.map(sale => {
           const assignedCols = collaborators.filter(c => sale.assignedCollaboratorIds.includes(c.id));
           const stageConfig = PRODUCTION_STAGES_CONFIG.find(st => st.id === sale.status);
+          const matStatus: MaterialStatus = sale.materialStatus || 'nao_pedido';
+          const matConfig = MATERIAL_STATUS_CONFIG[matStatus];
+          const pendingItems = sale.pendingItems || [];
+          const pendingNotes = sale.pendingNotes || '';
 
           return (
             <div
@@ -561,6 +1561,55 @@ export const SalesManager: React.FC = () => {
                 </div>
               </div>
 
+              {/* Controle Rápido: Material & Pendências da Obra */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-dark-900/70 px-3.5 py-2.5 rounded-xl border border-white/5 text-xs">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5 text-gold-400" />
+                    <span className="text-[11px] font-bold uppercase text-gray-400">Material:</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCycleMaterialStatus(sale)}
+                      title="Clique para avançar a etapa do material"
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${matConfig.badgeClass}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${matConfig.dotClass}`} />
+                      <span>{matConfig.label}</span>
+                    </button>
+                  </div>
+
+                  <span className="hidden sm:inline text-white/10">|</span>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold uppercase text-gray-400">Pendências:</span>
+                    {pendingItems.length > 0 ? (
+                      pendingItems.map((item, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                        >
+                          <Wrench className="w-2.5 h-2.5" />
+                          <span>{item}</span>
+                        </span>
+                      ))
+                    ) : !pendingNotes ? (
+                      <span className="text-[11px] text-emerald-400/90 font-medium">Nenhuma</span>
+                    ) : null}
+                    {pendingNotes && (
+                      <span className="text-[11px] text-amber-300 italic">"{pendingNotes}"</span>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openPendenciesModal(sale)}
+                  className="text-[11px] font-bold text-gold-400 hover:text-gold-300 bg-gold-500/10 hover:bg-gold-500/20 border border-gold-500/25 px-3 py-1 rounded-lg transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
+                >
+                  Editar Material / Pendências
+                </button>
+              </div>
+
               {/* 5. Centro de Custos da Obra (Orçado vs Realizado) */}
               {(() => {
                 const expenses = sale.expenses || [];
@@ -661,7 +1710,243 @@ export const SalesManager: React.FC = () => {
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
+
+      {/* Paginação Profissional no Rodapé */}
+      {filteredSales.length > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-dark-850 px-4 py-3 rounded-2xl border border-white/5 text-xs">
+          <div className="flex items-center gap-3 text-gray-400">
+            <span>
+              Mostrando{' '}
+              <strong className="text-white font-mono">
+                {startIndex + 1}–{Math.min(startIndex + pageSize, filteredSales.length)}
+              </strong>{' '}
+              de <strong className="text-white font-mono">{filteredSales.length}</strong>{' '}
+              {filteredSales.length === 1 ? 'pedido' : 'pedidos'}
+            </span>
+
+            <span className="text-white/10">|</span>
+
+            <label className="flex items-center gap-1.5">
+              <span>Por página:</span>
+              <select
+                value={pageSize}
+                onChange={e => setPageSize(Number(e.target.value))}
+                className="bg-dark-950 border border-white/10 rounded-lg px-2 py-1 text-white font-mono focus:outline-none focus:border-gold-500 cursor-pointer"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-dark-900 border border-white/10 text-gray-300 hover:text-white hover:border-gold-500/40 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              title="Página anterior"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Anterior</span>
+            </button>
+
+            {Array.from({ length: totalPages }, (_, i) => i + 1)
+              .filter(p => p === 1 || p === totalPages || Math.abs(p - safePage) <= 1)
+              .reduce<(number | 'ellipsis')[]>((acc, p, idx, arr) => {
+                if (idx > 0 && p - arr[idx - 1] > 1) acc.push('ellipsis');
+                acc.push(p);
+                return acc;
+              }, [])
+              .map((item, idx) =>
+                item === 'ellipsis' ? (
+                  <span key={`e-${idx}`} className="px-1.5 text-gray-500">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setCurrentPage(item)}
+                    className={`min-w-[30px] h-[30px] px-2 rounded-lg font-mono font-bold transition-all cursor-pointer ${
+                      item === safePage
+                        ? 'bg-gold-500 text-black shadow-sm'
+                        : 'bg-dark-900 text-gray-400 hover:text-white border border-white/10'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                )
+              )}
+
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-dark-900 border border-white/10 text-gray-300 hover:text-white hover:border-gold-500/40 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              title="Próxima página"
+            >
+              <span className="hidden sm:inline">Próxima</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Controle de Material & Pendências da Obra */}
+      <Modal
+        isOpen={Boolean(pendenciesSale)}
+        onClose={() => setPendenciesSaleId(null)}
+        title={pendenciesSale ? `Material & Pendências — ${pendenciesSale.orderNumber}` : 'Material & Pendências'}
+        subtitle={pendenciesSale ? `${pendenciesSale.client.name} • ${pendenciesSale.containerName}` : undefined}
+        maxWidth="lg"
+      >
+        {pendenciesSale && (
+          <form onSubmit={handleSavePendencies} className="space-y-5 text-xs">
+            {/* 1. Status do Material (3 etapas) */}
+            <div>
+              <label className="text-gray-300 font-bold uppercase tracking-wider text-[11px] block mb-2">
+                1. Status do Material
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(['nao_pedido', 'pedido', 'recebido'] as MaterialStatus[]).map(st => {
+                  const cfg = MATERIAL_STATUS_CONFIG[st];
+                  const active = editMaterialStatus === st;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setEditMaterialStatus(st)}
+                      className={`p-3 rounded-xl border text-center font-bold transition-all cursor-pointer flex flex-col items-center justify-center gap-1.5 ${
+                        active
+                          ? cfg.badgeClass + ' ring-1 ring-current'
+                          : 'bg-dark-950 border-white/10 text-gray-400 hover:text-white hover:border-white/20'
+                      }`}
+                    >
+                      <span className={`w-2.5 h-2.5 rounded-full ${active ? cfg.dotClass : 'bg-gray-600'}`} />
+                      <span>{cfg.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 2. Itens que faltam no serviço */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-gray-300 font-bold uppercase tracking-wider text-[11px]">
+                  2. O que está faltando nesta obra?
+                </label>
+                {editPendingItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setEditPendingItems([])}
+                    className="text-[11px] text-gray-400 hover:text-rose-400 transition-colors cursor-pointer"
+                  >
+                    Desmarcar todos
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {PRESET_PENDING_ITEMS.map(item => {
+                  const selected = editPendingItems.includes(item);
+                  return (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => toggleEditPendingItem(item)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                        selected
+                          ? 'bg-rose-500/20 text-rose-200 border-rose-500/50'
+                          : 'bg-dark-950 text-gray-400 border-white/10 hover:text-white hover:border-white/25'
+                      }`}
+                    >
+                      {selected && <Check className="w-3.5 h-3.5 text-rose-400" />}
+                      <span>{item}</span>
+                    </button>
+                  );
+                })}
+
+                {/* Itens personalizados já adicionados */}
+                {editPendingItems
+                  .filter(item => !PRESET_PENDING_ITEMS.includes(item))
+                  .map(customItem => (
+                    <button
+                      key={customItem}
+                      type="button"
+                      onClick={() => toggleEditPendingItem(customItem)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold border bg-rose-500/20 text-rose-200 border-rose-500/50 transition-all cursor-pointer flex items-center gap-1.5"
+                      title="Clique para remover"
+                    >
+                      <Check className="w-3.5 h-3.5 text-rose-400" />
+                      <span>{customItem}</span>
+                      <X className="w-3 h-3 ml-0.5 text-rose-300" />
+                    </button>
+                  ))}
+              </div>
+
+              {/* Adicionar outro item personalizado */}
+              <div className="flex items-center gap-2 mt-3">
+                <input
+                  type="text"
+                  placeholder="Adicionar outro item que falta (ex: Pingadeira, Vidro lateral)..."
+                  value={customPendingInput}
+                  onChange={e => setCustomPendingInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomPendingItem();
+                    }
+                  }}
+                  className="flex-1 bg-dark-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-gold-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomPendingItem}
+                  className="px-3 py-2 rounded-xl bg-dark-800 hover:bg-dark-750 text-gold-400 border border-gold-500/30 font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  + Adicionar
+                </button>
+              </div>
+            </div>
+
+            {/* 3. Observação livre */}
+            <div>
+              <label className="text-gray-300 font-bold uppercase tracking-wider text-[11px] block mb-1.5">
+                3. Observação livre (opcional)
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Ex: Aguardando entrega da calha na quinta-feira; falta confirmar cor do rufo com o cliente..."
+                value={editPendingNotes}
+                onChange={e => setEditPendingNotes(e.target.value)}
+                className="w-full bg-dark-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-gold-500 resize-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/5">
+              <button
+                type="button"
+                onClick={() => setPendenciesSaleId(null)}
+                className="px-4 py-2 rounded-xl text-gray-400 hover:text-white transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="flex items-center gap-1.5 bg-gold-500 hover:bg-gold-600 text-black font-bold px-5 py-2.5 rounded-xl text-xs transition-all cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+                <span>Salvar Alterações</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* Modal Nova / Editar Venda */}
       <Modal
@@ -775,7 +2060,7 @@ export const SalesManager: React.FC = () => {
                 <input
                   type="text"
                   required
-                  placeholder="São Paulo"
+                  placeholder="Ex: Foz do Iguaçu"
                   value={city}
                   onChange={e => setCity(e.target.value)}
                   className="w-full bg-dark-950 border border-white/10 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-500"
@@ -783,18 +2068,31 @@ export const SalesManager: React.FC = () => {
               </div>
 
               <div>
+                <label className="text-xs text-gray-300 block mb-1">Estado (UF) *</label>
+                <select
+                  value={state}
+                  onChange={e => setState(e.target.value)}
+                  className="w-full bg-dark-950 border border-white/10 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-500 cursor-pointer"
+                >
+                  {BRAZIL_STATES.map(uf => (
+                    <option key={uf} value={uf}>{uf}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
                 <label className="text-xs text-gray-300 block mb-1">CEP *</label>
                 <input
                   type="text"
                   required
-                  placeholder="01311-000"
+                  placeholder="85850-000"
                   value={zipCode}
                   onChange={e => setZipCode(e.target.value)}
                   className="w-full bg-dark-950 border border-white/10 rounded-xl px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-gold-500"
                 />
               </div>
 
-              <div className="sm:col-span-3">
+              <div className="sm:col-span-2">
                 <label className="text-xs text-gray-300 block mb-1">Ponto de Referência / Condições de Acesso Munck</label>
                 <input
                   type="text"
@@ -1059,24 +2357,22 @@ export const SalesManager: React.FC = () => {
 
               {/* Checklist & Signatures */}
               <div className="border-t border-white/5 pt-4">
-                <span className="text-[10px] uppercase font-bold text-gold-400 block mb-2">Checklist Técnico de Campo</span>
+                <span className="text-[10px] uppercase font-bold text-gold-400 block mb-2">Conferência de Entrega</span>
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
-                  <div>[ ] Nivelamento com laser das sapatas</div>
-                  <div>[ ] Içamento e descarregamento via munck</div>
-                  <div>[ ] Fixação estrutural parabolt</div>
-                  <div>[ ] Teste de carga elétrica e disjuntores</div>
-                  <div>[ ] Teste de estanqueidade e hidráulica</div>
-                  <div>[ ] Vedação de silicone PU industrial</div>
+                  <div>[ ] Estrutura instalada e alinhada</div>
+                  <div>[ ] Fixação e vedação conferidas</div>
+                  <div>[ ] Acabamento e limpeza do local</div>
+                  <div>[ ] Serviço conferido e aprovado pelo cliente</div>
                 </div>
               </div>
 
               {/* Signature lines */}
               <div className="grid grid-cols-2 gap-8 pt-8 text-center text-[11px] text-gray-400">
                 <div className="border-t border-gray-600 pt-2">
-                  Assinatura do Líder de Montagem ModBox
+                  Responsável pela Montagem — ModBox
                 </div>
                 <div className="border-t border-gray-600 pt-2">
-                  Assinatura do Cliente / Recebimento
+                  Cliente — {selectedSaleForOS.client.name}
                 </div>
               </div>
             </div>
@@ -1084,8 +2380,9 @@ export const SalesManager: React.FC = () => {
             {/* Print Action */}
             <div className="flex justify-end gap-3">
               <button
-                onClick={() => window.print()}
-                className="flex items-center gap-2 bg-gold-500 hover:bg-gold-600 text-black font-bold px-6 py-2.5 rounded-xl text-sm transition-all"
+                type="button"
+                onClick={() => handlePrintOS(selectedSaleForOS)}
+                className="flex items-center gap-2 bg-gold-500 hover:bg-gold-600 text-black font-bold px-6 py-2.5 rounded-xl text-sm transition-all cursor-pointer"
               >
                 <Printer className="w-4 h-4 stroke-[3]" />
                 <span>Imprimir / Gerar PDF</span>

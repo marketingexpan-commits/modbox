@@ -11,7 +11,8 @@ import {
   Users,
   CalendarDays,
   Ruler,
-  ShieldCheck
+  ShieldCheck,
+  FileText
 } from 'lucide-react';
 import { useModBox } from '../../context/ModBoxContext';
 
@@ -120,6 +121,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onLog
             {[
               { id: 'dashboard', label: 'Geral', icon: LayoutDashboard },
               { id: 'agenda', label: 'Agenda & Obras', icon: CalendarDays },
+              { id: 'quotes', label: 'Orçamentos', icon: FileText },
               { id: 'sales', label: 'Vendas & Pedidos', icon: ClipboardList },
               { id: 'pipeline', label: 'Status & Produção', icon: Factory },
               { id: 'containers', label: 'Catálogo', icon: Package },

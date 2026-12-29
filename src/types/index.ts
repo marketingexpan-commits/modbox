@@ -140,6 +140,8 @@ export interface ProjectExpense {
   daysCount?: number;
 }
 
+export type MaterialStatus = 'nao_pedido' | 'pedido' | 'recebido';
+
 export interface SaleOrder {
   id: string;
   orderNumber: string; // MBX-001
@@ -179,6 +181,37 @@ export interface SaleOrder {
   notes: OperationalNote[];
   expenses?: ProjectExpense[];
   photos?: ProjectPhoto[];
+  materialStatus?: MaterialStatus; // Acompanhamento do material da obra (não pedido → pedido → recebido)
+  pendingItems?: string[];         // Itens que faltam no serviço (ex: Calha, Rufo)
+  pendingNotes?: string;           // Observação livre sobre as pendências
+}
+
+export type QuoteStatus = 'agendado' | 'enviado' | 'aprovado' | 'recusado';
+
+export interface QuoteAttachment {
+  id: string;
+  dataUrl: string;    // Foto comprimida (desenho no papel, croqui ou foto do local)
+  caption?: string;
+  addedAt: string;
+}
+
+export interface QuoteItem {
+  id: string;
+  quoteNumber: string; // Ex: ORC-2026-001
+  clientName: string;
+  clientPhone?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  scheduledDate: string; // YYYY-MM-DD (Data do orçamento / visita)
+  scheduledTime?: string; // HH:MM
+  serviceDescription: string; // Ex: "3 telhas de 5x1m"
+  estimatedValue?: number;
+  notes?: string;
+  status: QuoteStatus;
+  attachments: QuoteAttachment[];
+  convertedSaleId?: string;
+  createdAt: string;
 }
 
 export type CashFlowType = 'receita' | 'despesa';

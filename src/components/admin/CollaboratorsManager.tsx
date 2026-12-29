@@ -27,6 +27,12 @@ import { CollaboratorAvatar } from '../common/CollaboratorAvatar';
 import { CameraCaptureModal } from '../common/CameraCaptureModal';
 import { processProfilePhoto } from '../../services/profilePhoto';
 
+const BRAZIL_STATES = [
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO',
+  'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI',
+  'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'
+];
+
 const formatCurrency = (val: number) =>
   (val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -117,8 +123,8 @@ export const CollaboratorsManager: React.FC = () => {
   const [number, setNumber] = useState('');
   const [complement, setComplement] = useState('');
   const [neighborhood, setNeighborhood] = useState('');
-  const [city, setCity] = useState('São Paulo');
-  const [state, setState] = useState('SP');
+  const [city, setCity] = useState('');
+  const [state, setState] = useState('');
   const [zipCode, setZipCode] = useState('');
   const [landmark, setLandmark] = useState('');
 
@@ -1043,11 +1049,25 @@ export const CollaboratorsManager: React.FC = () => {
                 <label className="text-gray-300 block mb-1">Cidade</label>
                 <input
                   type="text"
-                  placeholder="São Paulo"
+                  placeholder="Ex: Foz do Iguaçu"
                   value={city}
                   onChange={e => setCity(e.target.value)}
                   className="w-full bg-dark-950 border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-gold-500"
                 />
+              </div>
+
+              <div>
+                <label className="text-gray-300 block mb-1">Estado (UF)</label>
+                <select
+                  value={state}
+                  onChange={e => setState(e.target.value)}
+                  className="w-full bg-dark-950 border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-gold-500 cursor-pointer"
+                >
+                  <option value="">Selecione...</option>
+                  {BRAZIL_STATES.map(uf => (
+                    <option key={uf} value={uf}>{uf}</option>
+                  ))}
+                </select>
               </div>
 
               <div>
@@ -1061,7 +1081,7 @@ export const CollaboratorsManager: React.FC = () => {
                 />
               </div>
 
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label className="text-gray-300 block mb-1">Ponto de Referência</label>
                 <input
                   type="text"
